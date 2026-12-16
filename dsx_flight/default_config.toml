@@ -102,7 +102,7 @@ touchdown = [255, 255, 255]
 abs = [255, 70, 0]
 
 [sound]                     # 手柄扬声器音效：只有这些提示音走手柄，游戏主音仍是电脑音箱/耳机
-enabled = false             # 默认关闭（实验功能）；要用就在 config.toml 里写 [sound] enabled = true
+enabled = false             # 默认关闭（实验功能）；在托盘右键菜单勾选“手柄扬声器音效”即可开启
 device = "DualSense"        # 输出到名称含此字符串的音频设备（手柄需 USB 连接才会出现）
 volume = 0.8                # 总音量 0~1
 

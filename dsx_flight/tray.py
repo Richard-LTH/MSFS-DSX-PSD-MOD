@@ -48,6 +48,30 @@ def log_dir() -> Path:
     return d
 
 
+def set_sound_enabled(path: Path, on: bool) -> None:
+    """把 [sound] enabled 写回 config.toml，尽量保留用户原有内容和注释。
+    已有 [sound] 段：改它的 enabled 行（没有就插在段首）；没有：在文件末尾追加一段。"""
+    import re
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = text.splitlines()
+    value = "true" if on else "false"
+    head = next((i for i, l in enumerate(lines) if re.match(r"\s*\[sound\]\s*(#.*)?$", l)), None)
+    if head is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += ["[sound]", f"enabled = {value}"]
+    else:
+        end = next((i for i in range(head + 1, len(lines)) if re.match(r"\s*\[", lines[i])), len(lines))
+        for i in range(head + 1, end):
+            m = re.match(r"(\s*enabled\s*=\s*)(true|false)(.*)$", lines[i])
+            if m:
+                lines[i] = m.group(1) + value + m.group(3)
+                break
+        else:
+            lines.insert(head + 1, f"enabled = {value}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def ensure_config(directory: Path) -> Path:
     """首次运行时在 exe 旁边生成 config.toml。"""
     p = directory / "config.toml"
@@ -182,20 +206,45 @@ class TrayController:
             self.app.shutdown()  # 幂等：确保回正
 
     # 菜单动作
-    def reload(self, *_):
+    def reload(self, *_, message: str | None = "配置已重新加载"):
         from .config import ConfigError
         self.reloading = True
         try:
             self.stop_worker()
             try:
                 self.start_worker()
-                self.notify("配置已重新加载")
+                if message:
+                    self.notify(message)
             except ConfigError as e:
                 log.error("配置错误: %s", e)
                 self.notify(f"配置错误，联动已停止：{e}")
                 self.app = None
         finally:
             self.reloading = False
+
+    def sound_on(self) -> bool:
+        return bool(self.app is not None and self.app.cfg.sound.enabled)
+
+    def toggle_sound(self, *_):
+        """托盘开关：写回 config.toml 并重新加载（扳机会短暂回正一下）。"""
+        on = not self.sound_on()
+        try:
+            set_sound_enabled(self.config_path, on)
+        except OSError as e:
+            self.notify(f"无法写入配置文件：{e}")
+            return
+        log.info("手柄扬声器音效：%s", "开启" if on else "关闭")
+        self.reload(message=None)
+        if not on:
+            self.notify("手柄扬声器音效已关闭")
+            return
+        snd = getattr(self.app, "sound", None)
+        if snd is not None and getattr(snd, "devices", None):
+            snd.test()
+            self.notify("手柄扬声器音效已开启（刚才那声“咔-咚”就是从手柄发出的）")
+        else:
+            err = getattr(snd, "error", None) or "未知原因，见日志"
+            self.notify(f"已开启，但手柄扬声器不可用：{err}")
 
     def test_sound(self, *_):
         snd = getattr(self.app, "sound", None)
@@ -267,7 +316,8 @@ class TrayController:
             Item(lambda _: "恢复联动" if self.app and self.app.paused else "暂停联动",
                  lambda *_: self.hub.put("toggle"), default=True),
             Item("紧急回正", lambda *_: self.hub.put("neutral")),
-            Item("测试手柄扬声器", self.test_sound),
+            Item("手柄扬声器音效", self.toggle_sound, checked=lambda _: self.sound_on()),
+            Item("测试手柄扬声器", self.test_sound, visible=lambda _: self.sound_on()),
             Menu.SEPARATOR,
             Item("打开配置文件", lambda *_: os.startfile(self.config_path)),
             Item("重新加载配置", self.reload),
