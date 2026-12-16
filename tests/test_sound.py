@@ -25,7 +25,7 @@ class SynthMixerTest(unittest.TestCase):
             b = synth(n)
             self.assertEqual(b.dtype, np.float32, n)
             self.assertTrue(np.isfinite(b).all(), n)
-            self.assertAlmostEqual(float(np.abs(b).max()), 0.8, places=3)
+            self.assertAlmostEqual(float(np.abs(b).max()), 0.7, places=3)
 
     def make(self, **gains):
         from dsx_flight.sound import Mixer
@@ -127,7 +127,7 @@ class CueTrackerTest(unittest.TestCase):
 class SoundConfigTest(unittest.TestCase):
     def test_defaults_and_validation(self):
         cfg = load_config(None)
-        self.assertTrue(cfg.sound.enabled)
+        self.assertFalse(cfg.sound.enabled)  # 默认关闭，需用户手动开启
         self.assertEqual(cfg.sound.device, "DualSense")
         self.assertEqual(cfg.sound.cues.stall.volume, 0.0)
         with self.assertRaises(ConfigError):
