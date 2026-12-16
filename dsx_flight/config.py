@@ -78,6 +78,12 @@ def _validate(cfg: dict) -> None:
             raise ConfigError(f"colors.{name} 应为 [r,g,b]，0~255")
     if not 0.0 <= cfg["lighting"]["brightness"] <= 1.0:
         raise ConfigError("lighting.brightness 应在 0.0~1.0")
+    snd = cfg["sound"]
+    if not 0.0 <= snd["volume"] <= 1.0:
+        raise ConfigError("sound.volume 应在 0.0~1.0")
+    for name, cue in snd["cues"].items():
+        if not 0.0 <= cue["volume"] <= 1.0:
+            raise ConfigError(f"sound.cues.{name}.volume 应在 0.0~1.0")
 
 
 def load_config(user_path: str | Path | None = None, overrides: dict | None = None) -> Section:

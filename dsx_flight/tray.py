@@ -154,7 +154,9 @@ class TrayController:
             from .scenarios import load
             source = ReplaySource(load(self.args.mock), clock=clock, realtime=True,
                                   speed=self.args.speed, loop=True)
-        return cfg, App(cfg, source, client, clock, events=self.hub, realtime=True)
+        from . import sound
+        snd = sound.from_config(cfg)
+        return cfg, App(cfg, source, client, clock, events=self.hub, realtime=True, sound=snd)
 
     def _run_worker(self) -> None:
         try:
@@ -194,6 +196,15 @@ class TrayController:
                 self.app = None
         finally:
             self.reloading = False
+
+    def test_sound(self, *_):
+        snd = getattr(self.app, "sound", None)
+        if snd is None or not getattr(snd, "devices", None):
+            err = getattr(snd, "error", None) or "手柄音效未启用（config.toml 的 [sound] enabled）"
+            self.notify(f"手柄扬声器不可用：{err}")
+            return
+        snd.test()
+        self.notify("已在手柄扬声器播放测试音：" + "；".join(snd.devices))
 
     def quit(self, *_):
         self.exiting = True
@@ -256,6 +267,7 @@ class TrayController:
             Item(lambda _: "恢复联动" if self.app and self.app.paused else "暂停联动",
                  lambda *_: self.hub.put("toggle"), default=True),
             Item("紧急回正", lambda *_: self.hub.put("neutral")),
+            Item("测试手柄扬声器", self.test_sound),
             Menu.SEPARATOR,
             Item("打开配置文件", lambda *_: os.startfile(self.config_path)),
             Item("重新加载配置", self.reload),
