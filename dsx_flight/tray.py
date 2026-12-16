@@ -300,7 +300,6 @@ class TrayController:
             time.sleep(0.5)
 
     def run(self) -> int:
-        import pystray
         from pystray import Menu, MenuItem as Item
 
         cfg = self.start_worker()
@@ -325,7 +324,8 @@ class TrayController:
             Menu.SEPARATOR,
             Item(f"退出（v{__version__}）", self.quit),
         )
-        self.icon = pystray.Icon(APP_NAME, make_icon("waiting"), APP_NAME, menu)
+        from .tray_menu import icon_class
+        self.icon = icon_class()(APP_NAME, make_icon("waiting"), APP_NAME, menu)
         self._t_start = time.monotonic()
         threading.Thread(target=self._watch, name="tray-watch", daemon=True).start()
         try:
