@@ -101,6 +101,23 @@ gear_transit = [255, 180, 0]
 touchdown = [255, 255, 255]
 abs = [255, 70, 0]
 
+[sound]                     # 手柄扬声器音效：只有这些提示音走手柄，游戏主音仍是电脑音箱/耳机
+enabled = true
+device = "DualSense"        # 输出到名称含此字符串的音频设备（手柄需 USB 连接才会出现）
+volume = 0.8                # 总音量 0~1
+
+# 每个音效：volume 0~1（0 = 关闭）；file 填 wav 路径可替换为自己的声音，留空用内置合成音
+[sound.cues]
+stall         = { volume = 0.0, file = "" }  # 失速喇叭（循环）。MSFS 自带失速喇叭，默认关，想叠加就调大
+overspeed     = { volume = 0.0, file = "" }  # 超速警告器（循环）。同上，默认关
+pre_stall     = { volume = 0.0, file = "" }  # 接近失速提示 beep（循环）
+gear_motor    = { volume = 0.6, file = "" }  # 起落架收放过程的液压/电机声（循环）
+gear_locked   = { volume = 0.9, file = "" }  # 起落架到位锁定“咔-咚”
+touchdown     = { volume = 1.0, file = "" }  # 接地“咚”，音量随接地垂直速度
+flaps         = { volume = 0.8, file = "" }  # 襟翼手柄卡位“咔哒”
+parking_brake = { volume = 0.8, file = "" }  # 停留刹车拉起/松开棘轮声
+
+
 # ---------------------------------------------------------------------
 #  扳机手感：每个阶段 / 告警给 brake 与 throttle 两个角色配置效果。
 #  mode: normal | resistance(start,force) | vibration(start,strength,frequency)

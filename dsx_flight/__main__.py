@@ -55,7 +55,9 @@ def cmd_run(a) -> int:
         events = HotkeyListener({"toggle": h.toggle, "neutral": h.neutral, "quit": h.quit}).start()
         if events.registered:
             logging.info("热键: 暂停/恢复=%s  紧急回正=%s  退出=%s", h.toggle, h.neutral, h.quit)
-    app = App(cfg, source, client, clock, events=events, realtime=not fast)
+    from . import sound
+    snd = sound.from_config(cfg) if not fast else None  # 极速回放不出声
+    app = App(cfg, source, client, clock, events=events, realtime=not fast, sound=snd)
     atexit.register(app.shutdown)
     if hasattr(signal, "SIGBREAK"):  # 关闭控制台窗口 / Ctrl+Break
         signal.signal(signal.SIGBREAK, lambda *_: setattr(app, "quit", True))

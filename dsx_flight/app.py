@@ -37,8 +37,10 @@ class VirtualClock:
 
 class App:
     def __init__(self, cfg, source, client, clock, events=None, realtime: bool = True,
-                 on_frame=None):
+                 on_frame=None, sound=None):
+        from .sound import NullOutput
         self.cfg = cfg
+        self.sound = sound if sound is not None else NullOutput()
         self.source = source
         self.client = client
         self.clock = clock
@@ -61,6 +63,7 @@ class App:
             self.paused = not self.paused
             if self.paused:
                 self.client.neutral()
+                self.sound.silence()
                 log.info("⏸  已暂停联动（扳机已回正）")
             else:
                 self.client.invalidate()
@@ -68,6 +71,7 @@ class App:
         elif action == "neutral":
             self.paused = True
             self.client.neutral()
+            self.sound.silence()
             log.info("⏹  紧急回正并暂停（再按暂停/恢复热键继续）")
         elif action == "quit":
             log.info("退出")
@@ -92,6 +96,7 @@ class App:
             if not self.stale and now - self._last_data > self.cfg.loop.stale_timeout_s:
                 self.stale = True
                 self.client.neutral()
+                self.sound.silence()
                 log.warning("遥测中断 > %.1fs，扳机已安全回正", self.cfg.loop.stale_timeout_s)
             elif self.stale:
                 self.client.heartbeat()
@@ -106,6 +111,13 @@ class App:
         if not self.client.apply(frame):
             self.client.poll_responses()
         self.last_frame = frame
+        try:
+            self.sound.update(state, frame, now)
+        except Exception as e:  # noqa: BLE001  音效出错绝不影响扳机
+            log.warning("手柄音效出错，已停用：%s", e)
+            from .sound import NullOutput
+            self.sound.close()
+            self.sound = NullOutput()
         desc = f"{frame.phase} {'+'.join(frame.overlays)}".strip()
         if desc != self._last_desc:
             log.info("[%8.2f] %-28s L2=%-40s R2=%-40s RGB=%s%s", now - self._t0, desc, frame.left.describe(),
@@ -138,6 +150,7 @@ class App:
             log.info("已安全回正（DSX 恢复用户配置）。发送 %d 包，去重跳过 %d 次",
                      self.client.sent, self.client.skipped)
         finally:
+            self.sound.close()
             if self.events is not None:
                 self.events.stop()
             self.source.close()

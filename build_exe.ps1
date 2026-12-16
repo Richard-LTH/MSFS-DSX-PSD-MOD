@@ -1,4 +1,4 @@
-# 打包托盘版 exe：.\build_exe.ps1
+﻿# 打包托盘版 exe：.\build_exe.ps1
 # 产物：dist\MSFS-DSX.exe（单文件，无需安装 Python）
 param([string]$Python = ".venv\Scripts\python.exe", [string]$DistPath = "")
 $ErrorActionPreference = "Stop"
@@ -29,6 +29,7 @@ $dist = if ($DistPath) { $DistPath } else { "$root\dist" }
     --add-data "$root\dsx_flight\default_config.toml;dsx_flight" `
     --add-data "$root\config.example.toml;." `
     --collect-all SimConnect `
+    --collect-all _sounddevice_data `
     --hidden-import pystray._win32 `
     --distpath $dist --workpath "$root\build\work" --specpath "$root\build" `
     "$root\launcher.py"
