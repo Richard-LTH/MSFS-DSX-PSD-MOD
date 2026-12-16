@@ -17,3 +17,7 @@ vne_kt = 163.0
 # 例：想要巡航时油门更“稳”一点
 # [effects.cruise]
 # throttle = { mode = "resistance", start = 0, force = 2 }
+
+# 手柄扬声器音效（实验功能，默认关闭）：手柄需 USB 连接。去掉下面两行的 # 即可开启
+# [sound]
+# enabled = true

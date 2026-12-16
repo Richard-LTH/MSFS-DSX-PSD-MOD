@@ -25,91 +25,135 @@ ALL_CUES = LOOP_CUES + ONESHOT_CUES
 
 
 # --------------------------------------------------------------------------- 合成
+# 手柄扬声器很小（约 300 Hz 以下基本放不出来），所以：主体能量放在 300 Hz~7 kHz；
+# 低沉感靠谐波暗示（“缺失基频”）；金属声用非谐波模态叠加；噪声都先带通再用；起音/收尾加平滑。
 def _np():
     import numpy as np
     return np
 
 
-def _env(n: int, attack: float, release: float):
+def _band(x, lo: float, hi: float, circular: bool = False):
+    """FFT 带通（升余弦过渡带）。circular=True 用于循环音（保持无缝）；否则补零避免尾巴绕回开头。"""
     np = _np()
-    e = np.ones(n, dtype=np.float32)
-    a, r = int(attack * SR), int(release * SR)
-    if a:
-        e[:a] = np.linspace(0, 1, a, dtype=np.float32)
-    if r:
-        e[-r:] *= np.linspace(1, 0, r, dtype=np.float32)
-    return e
+    n = len(x)
+    m = n if circular else n + int(0.1 * SR)
+    X = np.fft.rfft(x, m)
+    f = np.fft.rfftfreq(m, 1 / SR)
+    g = np.ones_like(f)
+    if lo > 0:
+        w = lo * 0.5
+        g *= np.clip((f - (lo - w)) / w, 0, 1)
+        g = np.where((f > lo - w) & (f < lo), 0.5 - 0.5 * np.cos(np.pi * (f - (lo - w)) / w), g)
+    if hi > 0:
+        w = hi * 0.3
+        hm = np.clip(((hi + w) - f) / w, 0, 1)
+        hm = np.where((f > hi) & (f < hi + w), 0.5 + 0.5 * np.cos(np.pi * (f - hi) / w), hm)
+        g *= hm
+    return np.fft.irfft(X * g, m)[:n].astype(np.float32)
+
+
+def _t(dur: float):
+    np = _np()
+    return np.arange(int(dur * SR)) / SR
+
+
+def _attack(t, a: float = 0.002):
+    np = _np()
+    return np.clip(t / a, 0, 1)
+
+
+def _modal(t, modes, t0: float = 0.0):
+    """modes: [(频率, 衰减率/s, 幅度)]，从 t0 开始敲击。"""
+    np = _np()
+    tt = np.clip(t - t0, 0, None)
+    out = np.zeros_like(t)
+    for f, d, a in modes:
+        out += a * np.sin(2 * np.pi * f * tt) * np.exp(-d * tt)
+    return out * (t >= t0) * _attack(tt, 0.0008)
+
+
+def _noise(n: int, lo: float, hi: float, seed: int, circular: bool = False):
+    np = _np()
+    return _band(np.random.default_rng(seed).standard_normal(n), lo, hi, circular)
 
 
 def _synth_raw(name: str):
-    """生成内置音效（float32 单声道，-1..1）。循环音长度为整数周期，可无缝循环。"""
+    """生成内置音效（float32 单声道）。循环音长度为整数周期，可无缝循环。"""
     np = _np()
-    rng = np.random.default_rng(7)
     if name == "stall":
-        # 失速喇叭：两个错开的中频方波（柔化），0.5 s 可无缝循环
-        t = np.arange(int(SR * 0.5)) / SR
-        w = np.tanh(3 * np.sin(2 * np.pi * 1000 * t)) + 0.6 * np.tanh(3 * np.sin(2 * np.pi * 1500 * t))
-        return (0.45 * w).astype(np.float32)
+        # 失速警告：簧片喇叭式的持续蜂鸣，820 Hz 基频 + 递减谐波，轻微颤音；0.5 s 无缝循环
+        t = _t(0.5)
+        w = sum((0.75 ** k) * np.sin(2 * np.pi * 820 * (k + 1) * t) for k in range(7))
+        w *= 1 + 0.12 * np.sin(2 * np.pi * 8 * t)
+        return _band(w, 500, 6000, circular=True)
     if name == "overspeed":
-        # 超速“哒哒”警告器：每秒 8 次短促金属敲击
-        n = SR // 8
-        t = np.arange(n) / SR
-        click = np.sin(2 * np.pi * 2200 * t) * np.exp(-t * 90) + 0.5 * rng.standard_normal(n) * np.exp(-t * 300)
-        return (0.8 * click).astype(np.float32)
+        # 超速警告器：每秒 8 次干脆的“哒”
+        t = _t(0.125)
+        n = len(t)
+        clack = _modal(t, [(1150, 70, 1.0), (2870, 110, 0.6), (4300, 160, 0.35)])
+        clack += 0.5 * _noise(n, 1500, 5000, 1) * np.exp(-t * 250)
+        return clack
     if name == "pre_stall":
-        # 轻柔提示：每 0.5 s 一声短 beep
-        n = SR // 2
-        t = np.arange(n) / SR
-        beep = np.sin(2 * np.pi * 1300 * t) * (t < 0.08) * _env(n, 0.005, 0)
-        beep[: int(0.08 * SR)] *= np.linspace(1, 0.2, int(0.08 * SR))
-        return (0.5 * beep).astype(np.float32)
+        # 柔和的提示音：每 0.5 s 一声 80 ms 的 beep
+        t = _t(0.5)
+        env = np.clip(t / 0.01, 0, 1) * np.clip((0.08 - t) / 0.04, 0, 1)
+        return env * (np.sin(2 * np.pi * 1000 * t) + 0.25 * np.sin(2 * np.pi * 2000 * t))
     if name == "gear_motor":
-        # 液压/电机嗡声：低频 + 谐波 + 少量噪声，1 s 可循环
-        t = np.arange(SR) / SR
-        w = (np.sin(2 * np.pi * 180 * t) + 0.5 * np.sin(2 * np.pi * 360 * t)
-             + 0.25 * np.sin(2 * np.pi * 540 * t)) * (1 + 0.15 * np.sin(2 * np.pi * 6 * t))
-        noise = np.convolve(rng.standard_normal(SR), np.ones(24) / 24, mode="same")
-        return (0.25 * w + 0.15 * noise).astype(np.float32)
+        # 液压泵：410 Hz 谐波列的“呜”声 + 带通嘶声 + 12 Hz 脉动；1 s 无缝循环
+        t = _t(1.0)
+        whine = sum(a * np.sin(2 * np.pi * 410 * k * t) for k, a in
+                    [(1, 1.0), (2, 0.55), (3, 0.35), (4, 0.2), (5, 0.12), (6, 0.08)])
+        whine *= 1 + 0.25 * np.sin(2 * np.pi * 12 * t)
+        hiss = _noise(len(t), 600, 3000, 2, circular=True)
+        hiss /= np.abs(hiss).max()
+        return _band(0.7 * whine / 2.3 + 0.35 * hiss, 300, 6000, circular=True)
     if name == "touchdown":
-        # 接地：低频“咚” + 短促胎噪
-        n = int(SR * 0.45)
-        t = np.arange(n) / SR
-        thump = np.sin(2 * np.pi * (70 + 60 * np.exp(-t * 20)) * t) * np.exp(-t * 9)
-        chirp = rng.standard_normal(n) * np.exp(-t * 18) * 0.5
-        chirp = np.convolve(chirp, np.ones(6) / 6, mode="same")
-        return (0.9 * thump + 0.6 * chirp).astype(np.float32)
+        # 接地：中低频“咚”（谐波暗示低沉）+ 轮胎“吱”一声 + 短暂滚动噪声
+        t = _t(0.5)
+        n = len(t)
+        f0 = 120 + 100 * np.exp(-t * 25)
+        ph = 2 * np.pi * np.cumsum(f0) / SR
+        body = (np.sin(ph) + 0.8 * np.sin(2 * ph) + 0.6 * np.sin(3 * ph) + 0.35 * np.sin(4 * ph)) \
+            * np.exp(-t * 11) * _attack(t, 0.003)
+        squeal_env = _attack(t, 0.004) * np.exp(-t * 28)
+        fs = 2600 - 500 * t / 0.5
+        squeal = np.sin(2 * np.pi * np.cumsum(fs) / SR) * squeal_env
+        tyre = _noise(n, 1500, 4500, 3) * squeal_env * 3
+        rumble = _noise(n, 300, 900, 4) * np.exp(-t * 7) * 2
+        return _band(0.9 * body + 0.35 * squeal + 0.4 * tyre + 0.5 * rumble, 280, 7000)
     if name == "gear_locked":
-        # 起落架锁定：两声金属“咔-咚”
-        n = int(SR * 0.35)
-        t = np.arange(n) / SR
-        k1 = np.sin(2 * np.pi * 900 * t) * np.exp(-t * 60)
-        t2 = np.clip(t - 0.09, 0, None)
-        k2 = (np.sin(2 * np.pi * 140 * t2) * np.exp(-t2 * 25) + 0.4 * np.sin(2 * np.pi * 600 * t2) * np.exp(-t2 * 50))
-        k2[t < 0.09] = 0
-        return (0.6 * k1 + 0.9 * k2).astype(np.float32)
+        # 锁定：先一声清脆“咔”（锁钩），90 ms 后一声沉闷“咚”（作动筒到底）
+        t = _t(0.45)
+        n = len(t)
+        click = _modal(t, [(1830, 90, 1.0), (3400, 130, 0.6), (5200, 200, 0.3)])
+        click += 0.4 * _noise(n, 2000, 6000, 5) * np.exp(-t * 300)
+        thud = _modal(t, [(310, 14, 1.0), (520, 18, 0.7), (870, 25, 0.45), (1340, 32, 0.25)], t0=0.09)
+        thud += 0.5 * _noise(n, 300, 1200, 6) * np.exp(-np.clip(t - 0.09, 0, None) * 40) * (t >= 0.09)
+        return 0.55 * click + thud
     if name == "flaps":
-        # 襟翼手柄卡位：短促“咔哒”
-        n = int(SR * 0.08)
-        t = np.arange(n) / SR
-        c = np.sin(2 * np.pi * 1800 * t) * np.exp(-t * 120) + 0.6 * rng.standard_normal(n) * np.exp(-t * 400)
-        return (0.7 * c).astype(np.float32)
+        # 襟翼手柄：一声“咔”+ 25 ms 后轻一点的卡位声
+        t = _t(0.12)
+        n = len(t)
+        c = _modal(t, [(2100, 150, 1.0), (3900, 220, 0.5)]) + 0.5 * _noise(n, 2000, 6000, 7) * np.exp(-t * 500)
+        c += 0.55 * _modal(t, [(1700, 160, 1.0), (3300, 240, 0.5)], t0=0.025)
+        return c
     if name == "parking_brake":
-        # 停留刹车：棘轮“咔咔咔”
-        n = int(SR * 0.25)
-        out = np.zeros(n, dtype=np.float32)
-        for k in range(4):
-            s = int(k * 0.05 * SR)
-            m = min(n - s, int(0.03 * SR))
-            t = np.arange(m) / SR
-            out[s:s + m] += (np.sin(2 * np.pi * 2500 * t) * np.exp(-t * 200)).astype(np.float32)
-        return 0.6 * out
+        # 停留刹车：越拉越快的棘轮“咔咔咔咔咔”
+        t = _t(0.3)
+        n = len(t)
+        out = np.zeros(n)
+        for k, t0 in enumerate((0.0, 0.06, 0.11, 0.155, 0.195)):
+            out += (1 - 0.08 * k) * _modal(t, [(2600, 180, 1.0), (4100, 260, 0.5), (1400, 120, 0.3)], t0=t0)
+        out += 0.3 * _noise(n, 2500, 6000, 8) * np.exp(-t * 15)
+        return out
     raise KeyError(name)
 
 
-def synth(name: str, peak: float = 0.8):
-    """内置音效，峰值统一归一化到 peak，避免叠加时削波。"""
+def synth(name: str, peak: float = 0.7):
+    """内置音效：去掉喇叭放不出的低频后，峰值归一化到 peak（留余量，避免小喇叭破音）。"""
     np = _np()
-    b = _synth_raw(name)
+    b = np.asarray(_synth_raw(name), dtype=np.float32)
+    b = _band(b, 250, 0, circular=name in LOOP_CUES)
     m = float(np.abs(b).max())
     return (b * (peak / m)).astype(np.float32) if m > 0 else b
 
