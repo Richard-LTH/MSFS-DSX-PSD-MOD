@@ -1,6 +1,6 @@
 # 打包托盘版 exe：.\build_exe.ps1
 # 产物：dist\MSFS-DSX.exe（单文件，无需安装 Python）
-param([string]$Python = ".venv\Scripts\python.exe")
+param([string]$Python = ".venv\Scripts\python.exe", [string]$DistPath = "")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -23,13 +23,14 @@ if ($LASTEXITCODE -ne 0) { throw "图标生成失败" }
 
 Write-Host "3/3 PyInstaller 打包 ..."
 $root = (Get-Location).Path
+$dist = if ($DistPath) { $DistPath } else { "$root\dist" }
 & $Python -m PyInstaller --noconfirm --clean --onefile --windowed --name MSFS-DSX `
     --icon "$root\build\icon.ico" `
     --add-data "$root\dsx_flight\default_config.toml;dsx_flight" `
     --add-data "$root\config.example.toml;." `
     --collect-all SimConnect `
     --hidden-import pystray._win32 `
-    --distpath "$root\dist" --workpath "$root\build\work" --specpath "$root\build" `
+    --distpath $dist --workpath "$root\build\work" --specpath "$root\build" `
     "$root\launcher.py"
 if ($LASTEXITCODE -ne 0) { throw "打包失败" }
-Write-Host "完成：$root\dist\MSFS-DSX.exe"
+Write-Host "完成：$dist\MSFS-DSX.exe"

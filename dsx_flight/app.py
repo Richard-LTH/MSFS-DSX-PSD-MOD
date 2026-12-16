@@ -83,20 +83,28 @@ class App:
         if self.events is not None:
             for a in self.events.poll(now):
                 self.handle(a)
-        if self.quit or self.paused:
+        if self.quit:
+            return None
+        if self.paused:
+            self.client.heartbeat()  # 空闲时保持探测 DSX，托盘状态才能及时恢复
             return None
         if state is None:
             if not self.stale and now - self._last_data > self.cfg.loop.stale_timeout_s:
                 self.stale = True
                 self.client.neutral()
                 log.warning("遥测中断 > %.1fs，扳机已安全回正", self.cfg.loop.stale_timeout_s)
+            elif self.stale:
+                self.client.heartbeat()
+            else:
+                self.client.poll_responses()
             return None
         if self.stale:
             self.stale = False
             self.client.invalidate()
             log.info("遥测恢复")
         frame = self.engine.update(state, now)
-        self.client.apply(frame)
+        if not self.client.apply(frame):
+            self.client.poll_responses()
         self.last_frame = frame
         desc = f"{frame.phase} {'+'.join(frame.overlays)}".strip()
         if desc != self._last_desc:

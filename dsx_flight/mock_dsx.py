@@ -77,6 +77,7 @@ class MockDSXServer:
         self.echo = echo
         self.packets: list[dict] = []
         self.errors: list[str] = []
+        self.heartbeats = 0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="mock-dsx", daemon=True)
@@ -111,13 +112,18 @@ class MockDSXServer:
                 errs = validate_packet(obj)
             except ValueError as e:
                 obj, errs = None, [f"非法 JSON: {e}"]
-            with self._lock:
-                n = len(self.packets)
-                if obj is not None:
-                    self.packets.append(obj)
-                self.errors.extend(f"packet#{n}: {e}" for e in errs)
-            if self.echo:
-                self.echo(obj, errs)
+            if obj == {"instructions": []}:
+                # 空指令心跳：真实 DSX 也会回包，这里单独计数、不计入有效数据包
+                with self._lock:
+                    self.heartbeats += 1
+            else:
+                with self._lock:
+                    n = len(self.packets)
+                    if obj is not None:
+                        self.packets.append(obj)
+                    self.errors.extend(f"packet#{n}: {e}" for e in errs)
+                if self.echo:
+                    self.echo(obj, errs)
             if self.respond:
                 resp = {"Status": "DSX Received UDP Instructions",
                         "TimeReceived": datetime.now().isoformat(timespec="milliseconds"),
