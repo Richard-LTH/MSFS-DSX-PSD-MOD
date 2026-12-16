@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 from dsx_flight.protocol import OutputFrame, TriggerEffect
-from dsx_flight.tray import EventHub, ensure_config, status_of
+from dsx_flight.config import load_config
+from dsx_flight.tray import EventHub, ensure_config, set_sound_enabled, status_of
 
 try:
     import PIL  # noqa: F401
@@ -60,3 +61,45 @@ class IconTest(unittest.TestCase):
         self.assertTrue(all(i.size == (64, 64) for i in imgs.values()))
         dots = {lvl: i.getpixel((51, 49)) for lvl, i in imgs.items()}
         self.assertEqual(len(set(dots.values())), 4)
+
+
+class SoundToggleConfigTest(unittest.TestCase):
+    """托盘“手柄扬声器音效”开关写回 config.toml：保留原内容，结果必须仍是合法配置。"""
+
+    def roundtrip(self, text: str, on: bool) -> tuple[str, bool]:
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            p.write_text(text, encoding="utf-8")
+            set_sound_enabled(p, on)
+            out = p.read_text(encoding="utf-8")
+            return out, load_config(p).sound.enabled
+
+    def test_appends_section_and_keeps_comments(self):
+        src = "[dsx]\nport = 6969  # 端口\n\n# [sound]\n# enabled = true\n"
+        out, on = self.roundtrip(src, True)
+        self.assertTrue(on)
+        self.assertTrue(out.startswith(src))           # 原内容（含注释示例）原样保留
+        self.assertEqual(out.count("\n[sound]"), 1)
+
+    def test_edits_existing_value_keeping_comment(self):
+        src = "[sound]\nvolume = 0.5\nenabled = true   # 我的备注\n\n[triggers]\nintensity = 0.7\n"
+        out, on = self.roundtrip(src, False)
+        self.assertFalse(on)
+        self.assertIn("enabled = false   # 我的备注", out)
+        self.assertIn("volume = 0.5", out)
+        self.assertIn("intensity = 0.7", out)
+
+    def test_inserts_into_section_without_enabled(self):
+        src = "[sound]\nvolume = 0.4\n[sound.cues]\nflaps = { volume = 0.2, file = \"\" }\n"
+        out, on = self.roundtrip(src, True)
+        self.assertTrue(on)
+        self.assertEqual(out.count("enabled"), 1)
+
+    def test_toggle_twice_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            set_sound_enabled(p, True)
+            set_sound_enabled(p, False)
+            set_sound_enabled(p, True)
+            self.assertTrue(load_config(p).sound.enabled)
+            self.assertEqual(p.read_text(encoding="utf-8").count("[sound]"), 1)
