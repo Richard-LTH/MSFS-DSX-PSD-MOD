@@ -34,8 +34,21 @@ class DSXClient:
         self.sent = 0
         self.skipped = 0
         self.last_response: dict | None = None
-        self.unreachable = False
+        self._reset_seen = False            # 收到过 ICMP 端口不可达
+        self._awaiting_since: float | None = None  # 最早一个尚未得到回包的发送时刻
+        self.reply_timeout_s = 3.0
         self.last_response_at: float | None = None
+        self.heartbeats = 0
+
+    @property
+    def unreachable(self) -> bool:
+        """DSX 是否看起来没在响应：端口被拒，或发出的包超过 reply_timeout_s 没有任何回包。
+        每次收到回包都会立即恢复。"""
+        if self._reset_seen:
+            return True
+        if not self.read_responses or self._awaiting_since is None:
+            return False
+        return self.clock() - self._awaiting_since > self.reply_timeout_s
 
     @classmethod
     def from_config(cls, cfg, clock=time.monotonic, port: int | None = None) -> "DSXClient":
@@ -53,9 +66,30 @@ class DSXClient:
             log.warning("UDP 发送失败: %s", e)
             return
         self._last_payload = payload
-        self._last_sent = self.clock()
+        self._mark_sent()
         self.sent += 1
         self.poll_responses()
+
+    def _mark_sent(self) -> None:
+        self._last_sent = self.clock()
+        if self._awaiting_since is None:
+            self._awaiting_since = self._last_sent
+
+    def heartbeat(self) -> bool:
+        """空指令心跳：不改变手柄任何状态，DSX 照样回包，用于在空闲时探测 DSX 是否在线。
+        距上次发送不足 keepalive_s 时跳过。返回是否真的发送了。"""
+        self.poll_responses()
+        if self.clock() - self._last_sent < self.keepalive_s:
+            return False
+        try:
+            self.sock.sendto(b'{"instructions":[]}', self.addr)
+        except OSError as e:
+            log.warning("UDP 发送失败: %s", e)
+            return False
+        self._mark_sent()
+        self.heartbeats += 1
+        self.poll_responses()
+        return True
 
     def apply(self, frame: OutputFrame) -> bool:
         """发送一帧；与上一帧相同且未到保活周期则跳过。返回是否真的发送了。"""
@@ -84,14 +118,17 @@ class DSXClient:
             except (BlockingIOError, InterruptedError):
                 return
             except ConnectionResetError:
-                if not self.unreachable:
+                if not self._reset_seen:
                     log.warning("DSX 未在 %s:%d 监听（检查 DSX 是否运行、UDP 端口是否一致）", *self.addr)
-                self.unreachable = True
+                self._reset_seen = True
                 return
             except OSError:
                 return
-            self.unreachable = False
-            self.last_response_at = time.monotonic()
+            if self.unreachable:
+                log.info("DSX 已响应 %s:%d", *self.addr)
+            self._reset_seen = False
+            self._awaiting_since = None
+            self.last_response_at = self.clock()
             try:
                 self.last_response = json.loads(data.decode("utf-8", "replace"))
             except ValueError:

@@ -10,10 +10,18 @@ from .helpers import cfg
 class FakeClient:
     def __init__(self):
         self.calls = []
-        self.sent = self.skipped = 0
+        self.sent = self.skipped = self.heartbeats = 0
 
     def apply(self, f):
         self.calls.append(("frame", f))
+        return True
+
+    def heartbeat(self):
+        self.heartbeats += 1
+        return True
+
+    def poll_responses(self):
+        pass
 
     def neutral(self):
         self.calls.append(("neutral", None))
@@ -88,3 +96,4 @@ class AppTest(unittest.TestCase):
         app, _, cl = self.make(items)
         app.run()
         self.assertEqual(kinds(cl.calls), ["frame", "neutral", "invalidate", "frame", "neutral"])
+        self.assertEqual(cl.heartbeats, 1)  # 中断期间（2.6→3.0）保持心跳探测 DSX
