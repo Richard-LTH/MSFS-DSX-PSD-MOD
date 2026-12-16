@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import types
 import unittest
@@ -103,3 +104,21 @@ class SoundToggleConfigTest(unittest.TestCase):
             set_sound_enabled(p, True)
             self.assertTrue(load_config(p).sound.enabled)
             self.assertEqual(p.read_text(encoding="utf-8").count("[sound]"), 1)
+
+
+@unittest.skipUnless(sys.platform == "win32", "仅 Windows")
+class OwnerDrawMenuTest(unittest.TestCase):
+    def test_icon_class_and_measure(self):
+        try:
+            import pystray  # noqa: F401
+        except ImportError:
+            self.skipTest("需要 pystray")
+        from dsx_flight.tray_menu import MenuPainter, icon_class
+        cls = icon_class()
+        self.assertEqual(cls.__name__, "OwnerDrawIcon")
+        p = MenuPainter()
+        w1, h1 = p.measure("紧急回正", False)
+        w2, h2 = p.measure("紧急回正紧急回正", True)
+        self.assertGreater(w1, 0)
+        self.assertGreater(w2, w1)            # 更长、加粗的文字更宽
+        self.assertEqual(h1, h2)              # 行高一致
