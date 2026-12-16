@@ -1,0 +1,19 @@
+# 复制为 config.toml 后按需修改；只写需要改的键，其余用内置默认值
+# 完整可调项与说明见 dsx_flight/default_config.toml
+
+[dsx]
+port = 6969                  # 与 DSX 设置中的 UDP 端口一致
+
+[triggers]
+left_role = "brake"          # L2 = 刹车
+right_role = "throttle"      # R2 = 油门
+intensity = 1.0              # 觉得太重就调低，例如 0.7
+
+[thresholds]
+# 机型没有提供 VS1 / 限速数据时使用（示例：C172）
+stall_ias_kt = 48.0
+vne_kt = 163.0
+
+# 例：想要巡航时油门更“稳”一点
+# [effects.cruise]
+# throttle = { mode = "resistance", start = 0, force = 2 }

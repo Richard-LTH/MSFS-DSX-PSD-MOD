@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 打包产物（exe 建议放到 GitHub Releases，不进仓库）
+build/
+dist/
+
+# 本地配置 / 录制 / 日志
+/config.toml
+*.jsonl
+*.log
