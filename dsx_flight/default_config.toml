@@ -1,0 +1,168 @@
+# =====================================================================
+#  默认配置（不要直接改这个文件）
+#  复制 config.example.toml 为 config.toml，只写你想改的键即可，会与本文件深度合并。
+# =====================================================================
+
+[dsx]
+host = "127.0.0.1"
+port = 6969                 # DSX 设置里的 UDP 端口
+controller_index = 0        # 第几个手柄（DSX 里的设备序号）
+keepalive_s = 1.0           # 状态没变也按此周期重发，防止被 DSX 配置/其他程序覆盖
+read_responses = true       # 读取 DSX v3 的回包（用于诊断连接）
+
+[dsx.mode_ids]              # DSX TriggerMode 枚举数值（版本不一致时在这里改）
+normal = 0
+resistance = 13
+bow = 14
+vibration = 17              # AutomaticGun
+machine = 18
+
+[dsx.instruction_ids]       # DSX InstructionType 枚举数值
+trigger_update = 1
+rgb_update = 2
+player_led = 3
+trigger_threshold = 4
+mic_led = 5
+player_led_new_revision = 6
+reset_to_user_settings = 7
+
+[loop]
+poll_hz = 20                # 主循环 / SimConnect 采样频率
+stale_timeout_s = 2.0       # 超过此秒数没拿到遥测 → 自动安全回正
+reconnect_s = 5.0           # SimConnect 断开后重连间隔
+
+[hotkeys]                   # 全局热键（Windows RegisterHotKey，游戏全屏时也有效）
+enabled = true
+toggle = "ctrl+alt+f9"      # 暂停 / 恢复联动（暂停即回正）
+neutral = "ctrl+alt+f10"    # 紧急回正并暂停
+quit = "ctrl+alt+f12"       # 回正并退出
+
+[triggers]
+left_role = "brake"         # L2 角色：brake / throttle / none
+right_role = "throttle"     # R2 角色：brake / throttle / none
+intensity = 1.0             # 全局强度系数 0.0~1.0（阻力和振动都会按比例缩小）
+max_force = 8               # 阻力/振动强度上限 0~8
+
+[comfort]                   # 防“顶死扳机累手”
+strong_load = 6             # 阻力或振动强度 >= 此值视为“重”
+max_strong_hold_s = 8.0     # 重阻力连续超过此秒数 → 自动降级
+relief_force = 3            # 降级后的阻力
+max_vibration_hold_s = 6.0  # 强振动连续超过此秒数 → 自动降级
+relief_vibration_strength = 2
+reset_after_s = 2.0         # 回到轻负载持续这么久后，计时清零
+
+[thresholds]
+parked_gs_kt = 1.0          # 地速低于此 → 停机
+parked_hysteresis_kt = 1.0
+taxi_max_gs_kt = 35.0       # 地速超过此 → 起飞/着陆滑跑
+roll_hysteresis_kt = 5.0
+ground_debounce_s = 0.3     # SIM ON GROUND 抖动过滤
+approach_agl_ft = 2000.0    # 低于此离地高度且放了起落架/襟翼 → 进近
+approach_flaps = 0.25
+climb_vs_fpm = 300.0
+descent_vs_fpm = -300.0
+air_phase_min_dwell_s = 2.0 # 空中阶段最短停留时间（防来回跳）
+auto_vspeeds = true         # 优先使用机型的 DESIGN SPEED VS1 / 速度限制
+stall_ias_kt = 50.0         # 拿不到机型数据时的失速速度
+stall_ias_fallback = true   # 没有失速告警变量时用 IAS < 失速速度 判定
+pre_stall_margin = 1.15     # IAS < 失速速度 × 1.15 → 失速预警
+stall_min_agl_ft = 50.0     # 低于此高度不报失速（拉平时失速喇叭很正常）
+vne_kt = 163.0              # 拿不到机型数据时的超速阈值
+g_limit_pos = 3.8
+g_limit_neg = -1.5
+gear_transit_lo = 0.02      # 起落架伸出比例在 (lo, hi) 之间 → 收放中
+gear_transit_hi = 0.98
+touchdown_min_air_s = 3.0   # 至少飞了这么久才算“接地”事件
+touchdown_duration_s = 0.5  # 接地冲击振动时长
+abs_min_gs_kt = 30.0        # 地速高于此且重刹 → 防抱死脉冲
+abs_brake_threshold = 0.7
+
+[lighting]
+enabled = true
+brightness = 1.0
+blink_hz = 4.0
+blink_overlays = ["stall", "overspeed", "gear_transit"]
+player_led_flaps = true     # 用 5 颗玩家指示灯显示襟翼档位
+
+[colors]
+parked = [0, 40, 160]
+taxi = [255, 150, 0]
+takeoff_roll = [0, 255, 60]
+climb = [0, 170, 255]
+cruise = [0, 80, 255]
+descent = [90, 0, 255]
+approach = [220, 220, 255]
+landing_roll = [255, 70, 0]
+stall = [255, 0, 0]
+pre_stall = [255, 40, 0]
+overspeed = [255, 0, 160]
+high_g = [255, 255, 0]
+gear_transit = [255, 180, 0]
+touchdown = [255, 255, 255]
+abs = [255, 70, 0]
+
+# ---------------------------------------------------------------------
+#  扳机手感：每个阶段 / 告警给 brake 与 throttle 两个角色配置效果。
+#  mode: normal | resistance(start,force) | vibration(start,strength,frequency)
+#        | bow(start,end,force,snap_force) | machine(start,end,strength_a,strength_b,frequency,period)
+#  任一参数可写成 [低, 高]，配合 scale_by + scale_range 按飞行变量线性插值。
+#  scale_by 可选: gs ias agl brake g touchdown_vs
+#  告警(overlay)里省略某个角色 = 沿用当前阶段的效果。
+# ---------------------------------------------------------------------
+
+[effects.parked]
+brake = { mode = "resistance", start = 2, force = 5 }
+throttle = { mode = "resistance", start = 0, force = 1 }
+
+[effects.taxi]
+brake = { mode = "resistance", start = 2, force = [3, 5], scale_by = "gs", scale_range = [1, 35] }
+throttle = { mode = "vibration", start = 2, strength = [1, 2], frequency = [6, 18], scale_by = "gs", scale_range = [1, 35] }
+
+[effects.takeoff_roll]
+brake = { mode = "resistance", start = 1, force = 2 }
+throttle = { mode = "vibration", start = 1, strength = [2, 4], frequency = [15, 40], scale_by = "ias", scale_range = [30, 80] }
+
+[effects.climb]
+brake = { mode = "resistance", start = 0, force = 1 }
+throttle = { mode = "resistance", start = 0, force = 2 }
+
+[effects.cruise]
+brake = { mode = "resistance", start = 0, force = 1 }
+throttle = { mode = "resistance", start = 0, force = 1 }
+
+[effects.descent]
+brake = { mode = "resistance", start = 0, force = 1 }
+throttle = { mode = "resistance", start = 0, force = 1 }
+
+[effects.approach]
+brake = { mode = "resistance", start = 0, force = 1 }
+throttle = { mode = "resistance", start = 3, force = 3 }
+
+[effects.landing_roll]
+brake = { mode = "resistance", start = 1, force = [3, 7], scale_by = "gs", scale_range = [30, 90] }
+throttle = { mode = "resistance", start = 0, force = 5 }
+
+# ---- 告警叠加层（优先级：stall > overspeed > high_g > touchdown > abs > pre_stall > gear_transit）
+[effects.stall]             # 抖杆器
+brake = { mode = "vibration", start = 0, strength = 6, frequency = 10 }
+throttle = { mode = "vibration", start = 0, strength = 8, frequency = 10 }
+
+[effects.overspeed]         # 油门“撞墙”，提示收油
+throttle = { mode = "resistance", start = 0, force = 8 }
+
+[effects.high_g]
+brake = { mode = "resistance", start = 0, force = 6 }
+throttle = { mode = "resistance", start = 0, force = 6 }
+
+[effects.touchdown]         # 接地冲击，强度随接地垂直速度
+brake = { mode = "vibration", start = 0, strength = [2, 8], frequency = 40, scale_by = "touchdown_vs", scale_range = [60, 600] }
+throttle = { mode = "vibration", start = 0, strength = [2, 8], frequency = 40, scale_by = "touchdown_vs", scale_range = [60, 600] }
+
+[effects.abs]               # 高速重刹防抱死脉冲
+brake = { mode = "vibration", start = 3, strength = 5, frequency = 12 }
+
+[effects.pre_stall]         # 轻微抖振
+throttle = { mode = "vibration", start = 0, strength = 3, frequency = 8 }
+
+[effects.gear_transit]
+brake = { mode = "vibration", start = 0, strength = 2, frequency = 30 }
