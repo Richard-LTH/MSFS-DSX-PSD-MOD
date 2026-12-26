@@ -1,5 +1,7 @@
 # MSFS → DualSense 自适应扳机 / 灯效联动（DSX UDP）
 
+[English](README.en.md)
+
 把 Microsoft Flight Simulator 2020 / 2024 的实时飞行状态（SimConnect）映射成 PS5 DualSense 的
 L2/R2 自适应扳机阻力、扳机振动、灯条颜色和玩家指示灯，通过 DSX（DualSenseX）的本地 UDP 接口发送。
 
