@@ -1,6 +1,115 @@
-# MSFS → DualSense 自适应扳机 / 灯效联动（DSX UDP）
+# MSFS-DSX
 
-[English](README.en.md)
+**[English](#english) | [中文](#chinese)**
+
+DualSense adaptive triggers and light bar for Microsoft Flight Simulator 2024, through DSX.
+用 DSX 让 PS5 手柄的自适应扳机和灯条跟着 Microsoft Flight Simulator 2024 的飞行状态变化。
+
+<a id="english"></a>
+
+# English
+
+A small Windows tray app that reads live flight data from Microsoft Flight Simulator 2024 through SimConnect and drives the DualSense adaptive triggers, light bar and player LEDs through [DSX](https://store.steampowered.com/app/1812620/DSX/) (local UDP). Works with DSX by Paliverse; not made or endorsed by Paliverse.
+
+**Tested with Microsoft Flight Simulator 2024.** The 2020 version uses the same SimConnect interface and may work, but it has not been tested.
+
+It only reads simulator data. It does not modify the simulator or inject anything.
+
+## What you feel
+
+L2 is the brake, R2 is the throttle (you can swap them in the config).
+
+| Situation | Triggers | Light bar |
+|---|---|---|
+| Parked / taxi | L2 brake resistance grows with ground speed; R2 has a fine surface rumble | dark blue / orange |
+| Takeoff roll | Runway vibration on R2 grows with airspeed | green |
+| Climb, cruise, descent | Light damping, comfortable to hold | light blue / blue / purple |
+| Approach | R2 gets resistance after the first third, for fine throttle control | white |
+| Touchdown | Both triggers kick; harder landings kick harder | white |
+| Landing roll | L2 resistance follows ground speed; pulses under heavy braking | orange-red |
+| Stall | Stick-shaker vibration on both triggers | flashing red |
+| Overspeed | R2 goes stiff: pull the power back | flashing magenta |
+| High G | Both triggers stiffen | yellow |
+| Gear moving | Light buzz on L2 | flashing amber |
+
+All vibration is trigger vibration, so you feel it while a trigger is pressed. The player LEDs show the flap setting. Heavy effects ease off automatically after a few seconds so your fingers do not tire.
+
+## Install
+
+1. Download `MSFS-DSX.exe` from [Releases](https://github.com/Richard-LTH/MSFS-DSX-PSD-MOD/releases) and put it in its own folder. Python is not needed.
+2. In DSX, open **Settings > Networking** and turn on **Mod system** and **Incoming UDP** (port 6969).
+3. In the simulator, bind L2 to brakes and R2 to throttle.
+4. Run `MSFS-DSX.exe`. A gamepad icon appears in the tray. Start order does not matter; it connects by itself.
+
+The exe is not code-signed, so Windows SmartScreen may warn on first run.
+
+**Tray menu** (right-click the icon): status, pause/resume (double-click does the same), release triggers now, controller speaker sounds, language, open config file, reload config, open log, quit.
+
+**Language**: right-click the icon > **Language** > Auto / 中文 / English. It applies at once and is saved in `config.toml`. Auto shows Chinese on a Chinese Windows and English on any other.
+
+Icon dot: green = active, yellow = waiting for the simulator, red = DSX not responding, grey = paused.
+
+Hotkeys: `Ctrl+Alt+F9` pause/resume, `Ctrl+Alt+F10` release the triggers and pause, `Ctrl+Alt+F12` quit. You can change them in the config. On pause, quit or lost simulator data, the controller goes back to your own DSX profile.
+
+- The log is at `%LOCALAPPDATA%\MSFS-DSX\msfs-dsx.log`.
+- To start it with Windows, press `Win+R`, type `shell:startup` and put a shortcut to the exe there.
+
+## Controller speaker sounds (experimental, off by default)
+
+A few mechanical sounds can play from the DualSense speaker: gear motor and lock, touchdown, flap lever, parking brake. Game audio stays on your PC speakers or headset. Tick **Controller speaker sounds** in the tray menu to turn them on; a clunk from the controller confirms it.
+
+- The controller must be connected **by USB**. Over Bluetooth, Windows does not list it as an audio device, and only the triggers and lights work.
+- The built-in sounds are synthesized and basic. To use your own, set `file` to a wav path under `[sound.cues]`.
+- Stall, overspeed and near-stall sounds exist too but are at volume 0, because the simulator already plays its own.
+
+## Tuning
+
+Edit `config.toml` next to the exe (tray menu > **Open config file**), then choose **Reload config**. List only what you want to change:
+
+```toml
+[triggers]
+intensity = 0.7              # overall strength, 0.0 to 1.0
+
+[effects.taxi]               # [low, high] ranges follow a flight variable
+brake = { mode = "resistance", start = 2, force = [3, 6], scale_by = "gs", scale_range = [1, 35] }
+```
+
+Every option is in [default_config.toml](dsx_flight/default_config.toml), with comments in both languages. A misspelled or out-of-range setting is reported with its name.
+
+## Known limits
+
+- Vibration is trigger vibration only. The controller's body rumble motors are not used.
+- Stall and limit speeds come from the aircraft. If a third-party aircraft reports wrong values, set `auto_vspeeds = false` and enter `stall_ias_kt` and `vne_kt` under `[thresholds]`.
+- If your DSX version uses different numbers for trigger modes, change them under `[dsx.mode_ids]`.
+
+## Run from source
+
+Needs Windows and Python 3.11 or later. The command-line tools print Chinese only; the tray app has both languages.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python selftest.py              # offline self-test, no simulator or controller needed
+python -m dsx_flight probe      # send test effects to the controller through DSX
+python -m dsx_flight tray       # the tray app, same as the exe
+```
+
+## Build from source
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_exe.ps1
+```
+
+This runs the self-test first, then builds `dist\MSFS-DSX.exe`.
+
+---
+
+<a id="chinese"></a>
+
+# 中文说明
+
+[English](#english)
 
 把 Microsoft Flight Simulator 2020 / 2024 的实时飞行状态（SimConnect）映射成 PS5 DualSense 的
 L2/R2 自适应扳机阻力、扳机振动、灯条颜色和玩家指示灯，通过 DSX（DualSenseX）的本地 UDP 接口发送。
@@ -8,7 +117,7 @@ L2/R2 自适应扳机阻力、扳机振动、灯条颜色和玩家指示灯，�
 - **已在 MSFS 2024 实机测试**；MSFS 2020 使用同样的 SimConnect 接口，理论上可用，但尚未测试。
 - 提供托盘版单文件 exe，双击即用；也可以从源码用命令行运行。
 - 核心逻辑只用 Python 标准库；运行时依赖 `SimConnect`（读 MSFS）、`pystray` + `Pillow`（托盘图标）。
-- 自带 Mock 遥测回放 + Mock DSX 服务器 + 98 个单元/端到端测试，**不用开游戏、不用插手柄**就能完整自测。
+- 自带 Mock 遥测回放 + Mock DSX 服务器 + 110 个单元/端到端测试，**不用开游戏、不用插手柄**就能完整自测。
 
 ## 目录结构
 
@@ -28,6 +137,7 @@ msfs-dsx-triggers/
 │  ├─ selftest.py          # 自测编排
 │  ├─ tray.py              # 托盘版（exe 入口）：状态图标、右键菜单、单实例、文件日志
 │  ├─ tray_menu.py         # 托盘菜单自绘（悬停蓝底白字，比系统默认醒目）
+│  ├─ i18n.py              # 中英文界面文字
 │  ├─ sound.py             # 手柄扬声器音效：触发逻辑、合成音、混音、音频输出
 │  └─ __main__.py          # 命令行
 ├─ tests/                  # unittest：协议/配置/引擎/遥测/客户端/热键/主循环/端到端回环
@@ -50,8 +160,9 @@ msfs-dsx-triggers/
 
 **图标右下角圆点的颜色**：🟢 联动中 · 🟡 等待 MSFS / 遥测中断 · 🔴 DSX 没响应（DSX 没开或 UDP 端口不对） · ⚪ 已暂停。鼠标悬停可以看到当前阶段和告警。
 
-**右键菜单**：暂停/恢复联动（双击图标也可以）· 紧急回正 · 手柄扬声器音效（开关）· 打开配置文件 · 重新加载配置（改完手感不用重启）· 打开日志 · 退出。全局热键照常可用。
+**右键菜单**：暂停/恢复联动（双击图标也可以）· 紧急回正 · 手柄扬声器音效（开关）· 语言 (Language) · 打开配置文件 · 重新加载配置（改完手感不用重启）· 打开日志 · 退出。全局热键照常可用。
 
+- **切换语言**：右键托盘 → **语言 (Language)** → 自动 / 中文 / English，立即生效并写入 `config.toml` 的 `[ui] language`。默认“自动”：Windows 是中文就显示中文，否则显示英文。
 - 日志在 `%LOCALAPPDATA%\MSFS-DSX\msfs-dsx.log`。
 - 同一时间只能运行一个，重复双击会提示“已经在运行”。
 - 第一次运行时 Windows SmartScreen 可能提示“未知发布者”，点“更多信息 → 仍要运行”。这是没有代码签名的 exe 的正常现象；个别杀毒软件也可能误报 PyInstaller 打包的程序。
@@ -179,13 +290,14 @@ brake = { mode = "resistance", start = 2, force = [3, 6], scale_by = "gs", scale
 
 `python selftest.py` 会依次：
 
-1. 跑全部 98 个 unittest，包括：协议包构建；独立校验器（先验证它自己能抓到错误）；配置合并与报错；阶段状态机（滞回、去抖、弹跳着陆、空中启动）；每种告警及优先级；按变量插值；强度系数与上限；防疲劳降级与清零；灯效闪烁和亮度；SimConnect 适配层（用假 SimConnect 模块测单位换算、重连、模拟器退出、读取异常）；回放与录制；UDP 去重和保活；端口没人监听时不崩溃；Windows 热键消息循环；暂停/急停/退出/遥测中断的回正时序。
+1. 跑全部 110 个 unittest，包括：协议包构建；独立校验器（先验证它自己能抓到错误）；配置合并与报错；阶段状态机（滞回、去抖、弹跳着陆、空中启动）；每种告警及优先级；按变量插值；强度系数与上限；防疲劳降级与清零；灯效闪烁和亮度；SimConnect 适配层（用假 SimConnect 模块测单位换算、重连、模拟器退出、读取异常）；回放与录制；UDP 去重和保活；端口没人监听时不崩溃；Windows 热键消息循环；暂停/急停/退出/遥测中断的回正时序。
 2. 端到端回环：480 秒完整飞行（停机→滑行点刹→起飞→收轮→爬升→巡航→俯冲超速→拉起高 G→失速→下降→进近→接地→重刹 ABS→滑行→停机），在虚拟时间里跑完，所有指令都通过真实 UDP 发给 Mock DSX，并用和发送端**分开写的**协议规格逐包校验，然后打印阶段时间线。
 
 ## 已知限制 / 需要实机确认的点
 
 - **枚举数值**：TriggerMode（Resistance=13、AutomaticGun=17…）和 InstructionType（ResetToUserSettings=7…）取自 DSX 官方 C# 示例。如果你的 DSX 版本不同，在 `[dsx.mode_ids]` / `[dsx.instruction_ids]` 里改数值即可，不用改代码。
-- **震动**：据我所知，DSX 的 UDP 接口不能直接控制手柄机身的震动马达，所以本工具的“震动”都是**扳机振动**（AutomaticGun 模式），按下扳机才能感觉到。
+- **震动**：本工具的“震动”都是**扳机振动**（AutomaticGun 模式），按下扳机才能感觉到；没有使用手柄机身的震动马达（新版 DSX 的 UDP 接口已支持 Rumble，本工具暂未接入）。
+- **命令行**：托盘界面、通知、日志和配置报错有中英文；命令行工具（`probe`、`selftest` 等）的输出目前只有中文。
 - **手柄扬声器**：只在 USB 连接时可用。Windows 里有时会残留多个 DualSense 音频端点（例如“2- DualSense”和“3- DualSense”），程序会同时输出到所有匹配的端点，保证在用的那个一定会响。想只用某一个，就把 `[sound] device` 写成更完整的设备名。
 - **机型数据**：VS1 和速度限制取自 `DESIGN SPEED VS1` / `AIRSPEED BARBER POLE`，不合理的值会被丢弃并改用配置里的 `stall_ias_kt` / `vne_kt`。第三方机型可能提供不准确的数据，这时把 `auto_vspeeds` 设为 `false`。
 

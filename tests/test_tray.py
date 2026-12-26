@@ -122,3 +122,25 @@ class OwnerDrawMenuTest(unittest.TestCase):
         self.assertGreater(w1, 0)
         self.assertGreater(w2, w1)            # 更长、加粗的文字更宽
         self.assertEqual(h1, h2)              # 行高一致
+
+    def test_menu_is_not_rebuilt_while_open(self):
+        """菜单打开期间的刷新要推迟到关闭后，否则正在显示的子菜单会被销毁。"""
+        try:
+            import pystray
+        except ImportError:
+            self.skipTest("需要 pystray")
+        from unittest import mock
+        from dsx_flight.tray import make_icon
+        from dsx_flight.tray_menu import icon_class
+        icon = icon_class()("t", make_icon("ok"), "t", pystray.Menu(pystray.MenuItem("a", lambda: None)))
+        icon._update_menu()
+        before = icon._menu_handle
+        seen = []
+
+        def opened(self_, w, l):          # 代替系统弹出菜单
+            icon._update_menu()
+            seen.append(icon._menu_handle is before)
+        with mock.patch("pystray._win32.Icon._on_notify", opened):
+            icon._on_notify(0, 0)
+        self.assertEqual(seen, [True])                     # 打开时不动
+        self.assertIsNot(icon._menu_handle, before)        # 关闭后补上刷新

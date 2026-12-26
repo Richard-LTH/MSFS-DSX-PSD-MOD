@@ -15,6 +15,8 @@ import threading
 import wave
 from pathlib import Path
 
+from .i18n import tr
+
 log = logging.getLogger("dsx_flight.sound")
 
 SR = 48000
@@ -176,7 +178,7 @@ def load_wav(path: str | Path):
     elif width == 4:
         a = np.frombuffer(raw, "<i4").astype(np.float32) / (1 << 31)
     else:
-        raise ValueError(f"不支持的 wav 位深: {width * 8}")
+        raise ValueError(tr("不支持的 wav 位深: {bits}", bits=width * 8))
     a = a.reshape(-1, ch).mean(axis=1)
     if rate != SR and len(a) > 1:
         x = np.linspace(0, len(a) - 1, int(len(a) * SR / rate))
@@ -361,7 +363,7 @@ class SoundOutput:
         self.error: str | None = None
         targets = find_devices(match)
         if not targets:
-            self.error = f"没有找到名称含“{match}”的音频设备（手柄需用 USB 线连接）"
+            self.error = tr("没有找到名称含“{match}”的音频设备（手柄需用 USB 线连接）", match=match)
             log.warning("手柄扬声器：%s", self.error)
             return
         for idx, name in targets:
@@ -375,9 +377,9 @@ class SoundOutput:
             self.streams.append(st)
             self.devices.append(name)
         if self.streams:
-            log.info("手柄扬声器已就绪：%s", "；".join(self.devices))
+            log.info("手柄扬声器已就绪：%s", tr("；").join(self.devices))
         else:
-            self.error = "匹配的音频设备都无法打开"
+            self.error = tr("匹配的音频设备都无法打开")
 
     def _callback(self, outdata, frames, _time, _status) -> None:
         mono = self.mixer.render(frames)
@@ -418,5 +420,5 @@ def from_config(cfg):
     except Exception as e:  # noqa: BLE001
         log.warning("手柄扬声器初始化失败：%s", e)
     out = NullOutput()
-    out.error = "初始化失败，详见日志"
+    out.error = tr("初始化失败，详见日志")
     return out

@@ -1,23 +1,30 @@
 # 复制为 config.toml 后按需修改；只写需要改的键，其余用内置默认值
-# 完整可调项与说明见 dsx_flight/default_config.toml
+# Only list the settings you want to change; everything else uses the built-in defaults.
+# 完整可调项与说明 / All settings:
+#   https://github.com/Richard-LTH/MSFS-DSX-PSD-MOD/blob/main/dsx_flight/default_config.toml
+
+[ui]
+language = "auto"            # 托盘语言 / tray language: auto | zh | en
 
 [dsx]
-port = 6969                  # 与 DSX 设置中的 UDP 端口一致
+port = 6969                  # 与 DSX 设置中的 UDP 端口一致 / must match the UDP port in DSX
 
 [triggers]
-left_role = "brake"          # L2 = 刹车
-right_role = "throttle"      # R2 = 油门
-intensity = 1.0              # 觉得太重就调低，例如 0.7
+left_role = "brake"          # L2 = 刹车 / brake
+right_role = "throttle"      # R2 = 油门 / throttle
+intensity = 1.0              # 觉得太重就调低，例如 0.7 / lower it if the triggers feel too heavy, e.g. 0.7
 
 [thresholds]
 # 机型没有提供 VS1 / 限速数据时使用（示例：C172）
+# Used when the aircraft does not report its stall and limit speeds (example: C172)
 stall_ias_kt = 48.0
 vne_kt = 163.0
 
-# 例：想要巡航时油门更“稳”一点
+# 例：想要巡航时油门更“稳”一点 / Example: a firmer throttle in cruise
 # [effects.cruise]
 # throttle = { mode = "resistance", start = 0, force = 2 }
 
 # 手柄扬声器音效（实验功能，默认关闭）：手柄需 USB 连接。在托盘右键菜单勾选即可开启，也可去掉下面两行的 #
+# Controller speaker sounds (experimental, off by default): needs USB. Tick it in the tray menu, or uncomment:
 # [sound]
 # enabled = true

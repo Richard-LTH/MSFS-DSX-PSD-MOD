@@ -16,6 +16,8 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Callable, Iterable
 
+from .i18n import tr
+
 log = logging.getLogger("dsx_flight.telemetry")
 
 
@@ -167,7 +169,7 @@ class SimConnectSource:
             self._warned = False
             return True
         except ImportError:
-            raise RuntimeError("缺少 SimConnect 库：pip install -r requirements.txt") from None
+            raise RuntimeError(tr("缺少 SimConnect 库：pip install -r requirements.txt")) from None
         except Exception as e:  # 模拟器未运行时 SimConnect() 会抛异常
             if not self._warned:
                 log.warning("无法连接 MSFS（%s），%.0fs 后重试…", e, self.reconnect_s)
@@ -214,7 +216,7 @@ class ReplaySource:
                  speed: float = 1.0, loop: bool = False):
         self.samples = list(samples)
         if not self.samples:
-            raise ValueError("回放数据为空")
+            raise ValueError(tr("回放数据为空"))
         self.clock = clock
         self.realtime = realtime
         self.speed = speed

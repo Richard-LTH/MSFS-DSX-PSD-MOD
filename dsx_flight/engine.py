@@ -38,42 +38,46 @@ def _resolve(spec: dict, vars_: dict[str, float]) -> TriggerEffect:
 
 def validate_effects(cfg) -> None:
     from .config import ConfigError
+    from .i18n import tr
 
     effects = cfg["effects"]
     for name in PHASES:
         if name not in effects or any(r not in effects[name] for r in ROLES):
-            raise ConfigError(f"effects.{name} 必须同时配置 brake 与 throttle")
+            raise ConfigError(tr("effects.{name} 必须同时配置 brake 与 throttle", name=name))
     for name, roles in effects.items():
         if name not in PHASES and name not in OVERLAYS:
-            raise ConfigError(f"effects.{name}: 未知阶段/告警（可选 {PHASES + OVERLAYS}）")
+            raise ConfigError(tr("effects.{name}: 未知阶段/告警（可选 {names}）",
+                                 name=name, names=PHASES + OVERLAYS))
         for role, spec in roles.items():
             where = f"effects.{name}.{role}"
             mode = spec.get("mode")
             if mode not in MODE_PARAMS:
-                raise ConfigError(f"{where}.mode 无效: {mode!r}")
+                raise ConfigError(tr("{where}.mode 无效: {mode}", where=where, mode=repr(mode)))
             allowed = {n for n, _, _ in MODE_PARAMS[mode]} | {"mode", "scale_by", "scale_range"}
             unknown = set(spec) - allowed
             if unknown:
-                raise ConfigError(f"{where}: 模式 {mode} 不支持 {sorted(unknown)}")
+                raise ConfigError(tr("{where}: 模式 {mode} 不支持 {names}",
+                                     where=where, mode=mode, names=sorted(unknown)))
             has_range = False
             for pname, lo, hi in MODE_PARAMS[mode]:
                 if pname not in spec:
-                    raise ConfigError(f"{where}: 缺少参数 {pname}")
+                    raise ConfigError(tr("{where}: 缺少参数 {pname}", where=where, pname=pname))
                 v = spec[pname]
                 vals = v if isinstance(v, list) else [v]
                 if isinstance(v, list):
                     has_range = True
                     if len(v) != 2:
-                        raise ConfigError(f"{where}.{pname}: 区间应为 [低, 高]")
+                        raise ConfigError(tr("{where}.{pname}: 区间应为 [低, 高]", where=where, pname=pname))
                 for x in vals:
                     if not isinstance(x, (int, float)) or not lo <= x <= hi:
-                        raise ConfigError(f"{where}.{pname}={x!r} 超出范围 {lo}~{hi}")
+                        raise ConfigError(tr("{where}.{pname}={x} 超出范围 {lo}~{hi}",
+                                             where=where, pname=pname, x=repr(x), lo=lo, hi=hi))
             if has_range or "scale_by" in spec:
                 if spec.get("scale_by") not in SCALE_VARS:
-                    raise ConfigError(f"{where}.scale_by 应为 {SCALE_VARS} 之一")
+                    raise ConfigError(tr("{where}.scale_by 应为 {names} 之一", where=where, names=SCALE_VARS))
                 sr = spec.get("scale_range")
                 if not (isinstance(sr, list) and len(sr) == 2):
-                    raise ConfigError(f"{where}.scale_range 应为 [低, 高]")
+                    raise ConfigError(tr("{where}.scale_range 应为 [低, 高]", where=where))
             _resolve(spec, {})  # 试构建一次
 
 

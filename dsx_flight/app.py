@@ -7,6 +7,8 @@ import time
 from .engine import MappingEngine
 from .protocol import OutputFrame
 
+from .i18n import tr
+
 log = logging.getLogger("dsx_flight.app")
 
 
@@ -122,7 +124,7 @@ class App:
         if desc != self._last_desc:
             log.info("[%8.2f] %-28s L2=%-40s R2=%-40s RGB=%s%s", now - self._t0, desc, frame.left.describe(),
                      frame.right.describe(), frame.rgb,
-                     f"  (防疲劳降级: {','.join(frame.relieved)})" if frame.relieved else "")
+                     tr("  (防疲劳降级: {names})", names=",".join(frame.relieved)) if frame.relieved else "")
             self._last_desc = desc
         if self.on_frame:
             self.on_frame(now, state, frame)

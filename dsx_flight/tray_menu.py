@@ -12,10 +12,12 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import threading
 from ctypes import wintypes
 
 log = logging.getLogger("dsx_flight.tray")
 
+WM_CANCELMODE = 0x001F
 WM_DRAWITEM = 0x002B
 WM_MEASUREITEM = 0x002C
 MFT_OWNERDRAW = 0x0100
@@ -87,6 +89,7 @@ def _api():
                                           wintypes.UINT]),
         (u, "GetDC"): (H, [wintypes.HWND]),
         (u, "ReleaseDC"): (ctypes.c_int, [wintypes.HWND, H]),
+        (u, "EndMenu"): (wintypes.BOOL, []),
         (u, "SetMenuInfo"): (wintypes.BOOL, [H, ctypes.POINTER(MENUINFO)]),
         (g, "CreateFontIndirectW"): (H, [ctypes.POINTER(LOGFONTW)]),
         (g, "SelectObject"): (H, [H, H]),
@@ -206,14 +209,41 @@ def icon_class():
     class OwnerDrawIcon(_win32.Icon):
         def __init__(self, *a, **kw):
             self._od_items: dict[int, tuple[str, bool]] = {}
+            self._menu_lock = threading.RLock()
+            self._menu_open = self._menu_dirty = False
             super().__init__(*a, **kw)
             self._message_handlers[WM_MEASUREITEM] = self._on_measure
             self._message_handlers[WM_DRAWITEM] = self._on_draw
+            self._message_handlers[WM_CANCELMODE] = lambda w, l: painter.api.EndMenu()
 
         def _mark_ready(self):
             # 弹出菜单的宿主是 _menu_hwnd，原版没登记它，自绘消息会收不到
             self._HWND_TO_ICON[self._menu_hwnd] = self
             super()._mark_ready()
+
+        # 托盘每 0.5 s 刷新一次菜单，原版会直接销毁旧菜单；如果它正打开着，子菜单就弹不出来了。
+        # 所以打开期间只记下“需要刷新”，关闭后再重建。
+        def _on_notify(self, wparam, lparam):
+            with self._menu_lock:
+                self._menu_open = True
+            try:
+                return super()._on_notify(wparam, lparam)
+            finally:
+                with self._menu_lock:
+                    self._menu_open = False
+                    if self._menu_dirty:
+                        self._update_menu()
+
+        def _stop(self):
+            # 菜单开着时（例如按了退出热键），消息循环卡在菜单里，要先关掉菜单才能退出
+            pw.PostMessage(self._menu_hwnd, WM_CANCELMODE, 0, 0)
+            super()._stop()
+
+        def _update_menu(self):
+            with self._menu_lock:
+                self._menu_dirty = self._menu_open
+                if not self._menu_open:
+                    super()._update_menu()
 
         def _create_menu(self, descriptors, callbacks):
             hmenu = super()._create_menu(descriptors, callbacks)
@@ -224,7 +254,7 @@ def icon_class():
 
         def _create_menu_item(self, descriptor, callbacks):
             mii = super()._create_menu_item(descriptor, callbacks)
-            if descriptor is not pystray.Menu.SEPARATOR and not descriptor.submenu:
+            if descriptor is not pystray.Menu.SEPARATOR:
                 self._od_items[mii.wID] = (descriptor.text, bool(descriptor.default))
                 mii.fType |= MFT_OWNERDRAW
                 mii.fMask |= MIIM_DATA
@@ -258,5 +288,4 @@ def icon_class():
                 log.exception("菜单绘制失败")
                 return 0
 
-    _ = pw  # 保持导入：确认 pystray 内部结构存在
     return OwnerDrawIcon

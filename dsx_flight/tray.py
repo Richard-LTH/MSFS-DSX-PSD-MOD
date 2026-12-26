@@ -8,6 +8,7 @@ import argparse
 import logging
 import os
 import queue
+import re
 import shutil
 import sys
 import threading
@@ -15,7 +16,8 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import __version__
+from . import __version__, i18n
+from .i18n import tr
 
 APP_NAME = "MSFS-DSX"
 log = logging.getLogger("dsx_flight.tray")
@@ -48,28 +50,31 @@ def log_dir() -> Path:
     return d
 
 
-def set_sound_enabled(path: Path, on: bool) -> None:
-    """把 [sound] enabled 写回 config.toml，尽量保留用户原有内容和注释。
-    已有 [sound] 段：改它的 enabled 行（没有就插在段首）；没有：在文件末尾追加一段。"""
-    import re
+def set_config_value(path: Path, section: str, key: str, value: str) -> None:
+    """把 [section] key = value 写回 config.toml，尽量保留用户原有内容和注释。value 是 TOML 字面量。
+    已有该段：改它的 key 行（没有就插在段首）；没有该段：在文件末尾追加一段。"""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     lines = text.splitlines()
-    value = "true" if on else "false"
-    head = next((i for i, l in enumerate(lines) if re.match(r"\s*\[sound\]\s*(#.*)?$", l)), None)
+    head = next((i for i, l in enumerate(lines)
+                 if re.match(rf"\s*\[{re.escape(section)}\]\s*(#.*)?$", l)), None)
     if head is None:
         if lines and lines[-1].strip():
             lines.append("")
-        lines += ["[sound]", f"enabled = {value}"]
+        lines += [f"[{section}]", f"{key} = {value}"]
     else:
         end = next((i for i in range(head + 1, len(lines)) if re.match(r"\s*\[", lines[i])), len(lines))
         for i in range(head + 1, end):
-            m = re.match(r"(\s*enabled\s*=\s*)(true|false)(.*)$", lines[i])
+            m = re.match(rf"""(\s*{re.escape(key)}\s*=\s*)("[^"]*"|'[^']*'|[^\s#]+)(.*)$""", lines[i])
             if m:
                 lines[i] = m.group(1) + value + m.group(3)
                 break
         else:
-            lines.insert(head + 1, f"enabled = {value}")
+            lines.insert(head + 1, f"{key} = {value}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def set_sound_enabled(path: Path, on: bool) -> None:
+    set_config_value(path, "sound", "enabled", "true" if on else "false")
 
 
 def ensure_config(directory: Path) -> Path:
@@ -86,21 +91,21 @@ def ensure_config(directory: Path) -> Path:
 def status_of(app, live: bool) -> tuple[str, str]:
     """根据主循环状态返回 (级别, 文字)。纯函数，便于测试。"""
     if app is None:
-        return "waiting", "启动中…"
+        return "waiting", tr("启动中…")
     if app.paused:
-        return "paused", "已暂停（扳机已回正）"
+        return "paused", tr("已暂停（扳机已回正）")
     if getattr(app.client, "unreachable", False):
-        return "error", f"DSX 未响应：确认 DSX 已运行并开启 UDP（端口 {app.client.addr[1]}）"
+        return "error", tr("DSX 未响应：确认 DSX 已运行并开启 UDP（端口 {port}）", port=app.client.addr[1])
     if live and not getattr(app.source, "connected", True):
-        return "waiting", "等待 MSFS 启动…"
+        return "waiting", tr("等待 MSFS 启动…")
     if app.stale:
-        return "waiting", "遥测中断，已回正"
+        return "waiting", tr("遥测中断，已回正")
     f = app.last_frame
     if f is None:
-        return "waiting", "等待飞行数据…"
-    text = "联动中：" + PHASE_CN.get(f.phase, f.phase)
+        return "waiting", tr("等待飞行数据…")
+    text = tr("联动中：") + tr(PHASE_CN.get(f.phase, f.phase))
     if f.overlays:
-        text += " · " + "、".join(OVERLAY_CN.get(o, o) for o in f.overlays)
+        text += " · " + tr("、").join(tr(OVERLAY_CN.get(o, o)) for o in f.overlays)
     return "ok", text
 
 
@@ -153,6 +158,7 @@ class TrayController:
         self.config_path = Path(args.config) if args.config else ensure_config(app_dir())
         self.live = args.mock is None
         self.hotkeys = None
+        self.lang = "auto"
         self.hub = EventHub()
         self.app = None
         self.worker: threading.Thread | None = None
@@ -169,7 +175,9 @@ class TrayController:
         from .dsx_client import DSXClient
         from .telemetry import ReplaySource, SimConnectSource
 
+        i18n.set_language(i18n.read_setting(self.config_path))  # 先定语言，配置报错才能用对语言
         cfg = load_config(self.config_path if self.config_path.exists() else None)
+        self.lang = cfg.ui.language
         clock = RealClock()
         client = DSXClient.from_config(cfg, clock=clock.now, port=self.args.port)
         if self.live:
@@ -206,7 +214,7 @@ class TrayController:
             self.app.shutdown()  # 幂等：确保回正
 
     # 菜单动作
-    def reload(self, *_, message: str | None = "配置已重新加载"):
+    def reload(self, *_, message: bool = True):
         from .config import ConfigError
         self.reloading = True
         try:
@@ -214,10 +222,10 @@ class TrayController:
             try:
                 self.start_worker()
                 if message:
-                    self.notify(message)
+                    self.notify(tr("配置已重新加载"))
             except ConfigError as e:
                 log.error("配置错误: %s", e)
-                self.notify(f"配置错误，联动已停止：{e}")
+                self.notify(tr("配置错误，联动已停止：{e}", e=e))
                 self.app = None
         finally:
             self.reloading = False
@@ -231,29 +239,43 @@ class TrayController:
         try:
             set_sound_enabled(self.config_path, on)
         except OSError as e:
-            self.notify(f"无法写入配置文件：{e}")
+            self.notify(tr("无法写入配置文件：{e}", e=e))
             return
-        log.info("手柄扬声器音效：%s", "开启" if on else "关闭")
-        self.reload(message=None)
+        log.info("手柄扬声器音效：开启" if on else "手柄扬声器音效：关闭")
+        self.reload(message=False)
         if not on:
-            self.notify("手柄扬声器音效已关闭")
+            self.notify(tr("手柄扬声器音效已关闭"))
             return
         snd = getattr(self.app, "sound", None)
         if snd is not None and getattr(snd, "devices", None):
             snd.test()
-            self.notify("手柄扬声器音效已开启（刚才那声“咔-咚”就是从手柄发出的）")
+            self.notify(tr("手柄扬声器音效已开启（刚才那声“咔-咚”就是从手柄发出的）"))
         else:
-            err = getattr(snd, "error", None) or "未知原因，见日志"
-            self.notify(f"已开启，但手柄扬声器不可用：{err}")
+            err = getattr(snd, "error", None) or tr("未知原因，见日志")
+            self.notify(tr("已开启，但手柄扬声器不可用：{err}", err=err))
+
+    def set_language(self, setting: str) -> None:
+        """切换界面语言：立即生效并写回 config.toml，不打断联动。"""
+        if setting == self.lang:
+            return
+        self.lang = setting
+        i18n.set_language(setting)
+        log.info("界面语言：%s", setting)
+        try:
+            set_config_value(self.config_path, "ui", "language", f'"{setting}"')
+        except OSError as e:  # 本次运行仍然生效，只是记不住
+            self.notify(tr("无法写入配置文件：{e}", e=e))
+            return
+        self.notify(tr("界面语言已切换为中文"))
 
     def test_sound(self, *_):
         snd = getattr(self.app, "sound", None)
         if snd is None or not getattr(snd, "devices", None):
-            err = getattr(snd, "error", None) or "手柄音效未启用（config.toml 的 [sound] enabled）"
-            self.notify(f"手柄扬声器不可用：{err}")
+            err = getattr(snd, "error", None) or tr("手柄音效未启用（config.toml 的 [sound] enabled）")
+            self.notify(tr("手柄扬声器不可用：{err}", err=err))
             return
         snd.test()
-        self.notify("已在手柄扬声器播放测试音：" + "；".join(snd.devices))
+        self.notify(tr("已在手柄扬声器播放测试音：{names}", names=tr("；").join(snd.devices)))
 
     def quit(self, *_):
         self.exiting = True
@@ -272,9 +294,9 @@ class TrayController:
 
     def status(self) -> tuple[str, str]:
         if self._worker_error:
-            return "error", f"出错已停止：{self._worker_error}（见日志）"
+            return "error", tr("出错已停止：{e}（见日志）", e=self._worker_error)
         if self.app is None:
-            return "error", "联动未运行（请检查配置后“重新加载配置”）"
+            return "error", tr("联动未运行（请检查配置后“重新加载配置”）")
         return status_of(self.app, self.live)
 
     def _watch(self) -> None:
@@ -299,9 +321,39 @@ class TrayController:
                 return
             time.sleep(0.5)
 
-    def run(self) -> int:
+    def build_menu(self):
+        """文字都用函数返回，切换语言后刷新菜单即可生效。"""
         from pystray import Menu, MenuItem as Item
 
+        def text(zh, **kw):
+            return lambda _: tr(zh, **kw)
+
+        def lang_item(label, setting):
+            return Item(label, lambda *_: self.set_language(setting),
+                        checked=lambda _: self.lang == setting, radio=True)
+
+        return Menu(
+            Item(lambda _: self.status()[1], None, enabled=False),
+            Menu.SEPARATOR,
+            Item(lambda _: tr("恢复联动") if self.app and self.app.paused else tr("暂停联动"),
+                 lambda *_: self.hub.put("toggle"), default=True),
+            Item(text("紧急回正"), lambda *_: self.hub.put("neutral")),
+            Item(text("手柄扬声器音效"), self.toggle_sound, checked=lambda _: self.sound_on()),
+            Item(text("测试手柄扬声器"), self.test_sound, visible=lambda _: self.sound_on()),
+            Menu.SEPARATOR,
+            Item(text("语言 (Language)"), Menu(
+                lang_item(text("自动（跟随系统）"), "auto"),
+                lang_item("中文", "zh"),          # 语言名始终用它自己的文字
+                lang_item("English", "en"),
+            )),
+            Item(text("打开配置文件"), lambda *_: os.startfile(self.config_path)),
+            Item(text("重新加载配置"), self.reload),
+            Item(text("打开日志"), lambda *_: os.startfile(log_dir() / "msfs-dsx.log")),
+            Menu.SEPARATOR,
+            Item(text("退出（v{v}）", v=__version__), self.quit),
+        )
+
+    def run(self) -> int:
         cfg = self.start_worker()
         if cfg.hotkeys.enabled:
             from .hotkeys import HotkeyListener
@@ -309,23 +361,8 @@ class TrayController:
             self.hotkeys = HotkeyListener({"toggle": h.toggle, "neutral": h.neutral, "quit": h.quit}).start()
             self.hub.hotkeys = self.hotkeys
 
-        menu = Menu(
-            Item(lambda _: self.status()[1], None, enabled=False),
-            Menu.SEPARATOR,
-            Item(lambda _: "恢复联动" if self.app and self.app.paused else "暂停联动",
-                 lambda *_: self.hub.put("toggle"), default=True),
-            Item("紧急回正", lambda *_: self.hub.put("neutral")),
-            Item("手柄扬声器音效", self.toggle_sound, checked=lambda _: self.sound_on()),
-            Item("测试手柄扬声器", self.test_sound, visible=lambda _: self.sound_on()),
-            Menu.SEPARATOR,
-            Item("打开配置文件", lambda *_: os.startfile(self.config_path)),
-            Item("重新加载配置", self.reload),
-            Item("打开日志", lambda *_: os.startfile(log_dir() / "msfs-dsx.log")),
-            Menu.SEPARATOR,
-            Item(f"退出（v{__version__}）", self.quit),
-        )
         from .tray_menu import icon_class
-        self.icon = icon_class()(APP_NAME, make_icon("waiting"), APP_NAME, menu)
+        self.icon = icon_class()(APP_NAME, make_icon("waiting"), APP_NAME, self.build_menu())
         self._t_start = time.monotonic()
         threading.Thread(target=self._watch, name="tray-watch", daemon=True).start()
         try:
@@ -347,12 +384,13 @@ def _message_box(text: str, title: str = APP_NAME, error: bool = False) -> None:
         print(text, file=sys.stderr)
 
 
-def _single_instance() -> object | None:
+def _single_instance(port: int | None = None) -> object | None:
+    """同一个 DSX 端口只允许一个实例，避免两个程序抢着发指令。"""
     if sys.platform != "win32":
         return True
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    h = k32.CreateMutexW(None, False, "Local\\MSFS-DSX-Triggers")
+    h = k32.CreateMutexW(None, False, "Local\\MSFS-DSX-Triggers" + (f"-{port}" if port else ""))
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         return None
     return h
@@ -360,13 +398,17 @@ def _single_instance() -> object | None:
 
 def setup_logging() -> Path:
     path = log_dir() / "msfs-dsx.log"
+    i18n_filter = i18n.LogTranslator()
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     fh = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    fh.addFilter(i18n_filter)
     root.addHandler(fh)
     if sys.stderr is not None:  # 打包成无控制台 exe 时 stderr 为 None
-        root.addHandler(logging.StreamHandler())
+        sh = logging.StreamHandler()
+        sh.addFilter(i18n_filter)
+        root.addHandler(sh)
     return path
 
 
@@ -379,20 +421,21 @@ def main(argv=None) -> int:
     p.add_argument("--quit-after", type=float, default=0, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
+    i18n.set_language(i18n.read_setting(Path(args.config) if args.config else app_dir() / "config.toml"))
     setup_logging()
-    if _single_instance() is None:
-        _message_box("MSFS-DSX 已经在运行了，请看右下角托盘图标。")
+    if _single_instance(args.port) is None:
+        _message_box(tr("MSFS-DSX 已经在运行了，请看右下角托盘图标。"))
         return 1
     from .config import ConfigError
     try:
         return TrayController(args).run()
     except ConfigError as e:
         log.error("配置错误: %s", e)
-        _message_box(f"配置文件有错误，请修改后重新启动：\n\n{e}", error=True)
+        _message_box(tr("配置文件有错误，请修改后重新启动：\n\n{e}", e=e), error=True)
         return 2
     except Exception as e:
         log.exception("启动失败")
-        _message_box(f"启动失败：{e}\n\n日志：{log_dir() / 'msfs-dsx.log'}", error=True)
+        _message_box(tr("启动失败：{e}\n\n日志：{path}", e=e, path=log_dir() / "msfs-dsx.log"), error=True)
         return 1
 
 

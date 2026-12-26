@@ -6,6 +6,8 @@ import queue
 import sys
 import threading
 
+from .i18n import tr
+
 log = logging.getLogger("dsx_flight.hotkeys")
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
@@ -20,14 +22,14 @@ def parse_hotkey(text: str) -> tuple[int, int]:
     """'ctrl+alt+f9' -> (modifiers, virtual-key)。"""
     parts = [p.strip().lower() for p in text.split("+") if p.strip()]
     if not parts:
-        raise ValueError("空热键")
+        raise ValueError(tr("空热键"))
     mods, key = 0, parts[-1]
     for p in parts[:-1]:
         if p not in _MODS:
-            raise ValueError(f"未知修饰键: {p}")
+            raise ValueError(tr("未知修饰键: {p}", p=p))
         mods |= _MODS[p]
     if key in _MODS:
-        raise ValueError("热键必须以普通键结尾")
+        raise ValueError(tr("热键必须以普通键结尾"))
     if key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24:
         vk = 0x70 + int(key[1:]) - 1
     elif key.startswith("numpad") and key[6:].isdigit() and len(key) == 7:
@@ -37,7 +39,7 @@ def parse_hotkey(text: str) -> tuple[int, int]:
     elif key in _NAMED:
         vk = _NAMED[key]
     else:
-        raise ValueError(f"未知按键: {key}")
+        raise ValueError(tr("未知按键: {key}", key=key))
     return mods, vk
 
 
