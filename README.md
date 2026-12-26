@@ -5,6 +5,7 @@
 把 Microsoft Flight Simulator 2020 / 2024 的实时飞行状态（SimConnect）映射成 PS5 DualSense 的
 L2/R2 自适应扳机阻力、扳机振动、灯条颜色和玩家指示灯，通过 DSX（DualSenseX）的本地 UDP 接口发送。
 
+- **已在 MSFS 2024 实机测试**；MSFS 2020 使用同样的 SimConnect 接口，理论上可用，但尚未测试。
 - 提供托盘版单文件 exe，双击即用；也可以从源码用命令行运行。
 - 核心逻辑只用 Python 标准库；运行时依赖 `SimConnect`（读 MSFS）、`pystray` + `Pillow`（托盘图标）。
 - 自带 Mock 遥测回放 + Mock DSX 服务器 + 98 个单元/端到端测试，**不用开游戏、不用插手柄**就能完整自测。

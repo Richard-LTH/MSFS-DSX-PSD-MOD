@@ -2,7 +2,9 @@
 
 [中文说明](README.md)
 
-A small Windows tray app that reads live flight data from Microsoft Flight Simulator 2020 / 2024 through SimConnect and drives the DualSense adaptive triggers, light bar and player LEDs through [DSX](https://store.steampowered.com/app/1812620/DSX/) (local UDP). Works with DSX by Paliverse; not made or endorsed by Paliverse.
+A small Windows tray app that reads live flight data from Microsoft Flight Simulator 2024 through SimConnect and drives the DualSense adaptive triggers, light bar and player LEDs through [DSX](https://store.steampowered.com/app/1812620/DSX/) (local UDP). Works with DSX by Paliverse; not made or endorsed by Paliverse.
+
+**Tested with Microsoft Flight Simulator 2024.** The 2020 version uses the same SimConnect interface and may work, but it has not been tested.
 
 It only reads simulator data. It does not modify the simulator or inject anything.
 
